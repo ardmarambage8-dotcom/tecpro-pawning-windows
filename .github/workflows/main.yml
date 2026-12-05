@@ -1,4 +1,4 @@
-name: Build TecPro Pawning Windows
+name: Build TecPro Pawning Windows Installer
 
 on:
   push:
@@ -28,8 +28,39 @@ jobs:
       - name: Build Windows Release
         run: flutter build windows --release
 
-      - name: Upload Windows Release Artifact
+      - name: Create Inno Setup Script
+        shell: pwsh
+        run: |
+          $iss = @"
+          [Setup]
+          AppName=TecPro Pawning System
+          AppVersion=1.0.0
+          AppPublisher=Aruna Ruwandeepa - TecPro Software Solutions
+          DefaultDirName={autopf}\TecProPawning
+          DefaultGroupName=TecPro Pawning System
+          OutputDir=installer_output
+          OutputBaseFilename=TecProPawning_Setup
+          Compression=lzma
+          SolidCompression=yes
+          ArchitecturesInstallIn64BitMode=x64
+
+          [Files]
+          Source: "build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{group}\TecPro Pawning System"; Filename: "{app}\tecpro_pawning.exe"
+          Name: "{autodesktop}\TecPro Pawning System"; Filename: "{app}\tecpro_pawning.exe"
+
+          [Run]
+          Filename: "{app}\tecpro_pawning.exe"; Description: "Launch TecPro Pawning System"; Flags: nowait postinstall skipifsilent
+          "@
+          Set-Content -Path "installer.iss" -Value $iss
+
+      - name: Compile Windows Setup Installer
+        run: iscc installer.iss
+
+      - name: Upload Windows Setup Installer
         uses: actions/upload-artifact@v4
         with:
-          name: TecProPawning-Windows-App
-          path: build/windows/x64/runner/Release/
+          name: TecProPawning-Installer
+          path: installer_output/TecProPawning_Setup.exe
