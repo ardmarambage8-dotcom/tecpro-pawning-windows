@@ -10,10 +10,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // ============================================================================
-// FIREBASE CONFIGURATION (TecPro Pawning Realtime Database)
+// FIREBASE CONFIGURATION (Singapore Server)
 // ============================================================================
 const String kFirebaseBaseUrl =
-    'https://tecpropawning-default-rtdb.firebaseio.com';
+    'https://tecpropawning-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,9 +47,278 @@ class _TecProPawningAppState extends State<TecProPawningApp> {
         useMaterial3: true,
         fontFamily: 'Segoe UI',
       ),
-      home: MainShell(
+      home: LicenseGate(
         isDarkMode: _isDarkMode,
         onToggleTheme: _toggleTheme,
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// LICENSE ACTIVATION GATE
+// ============================================================================
+class LicenseGate extends StatefulWidget {
+  final bool isDarkMode;
+  final VoidCallback onToggleTheme;
+
+  const LicenseGate({
+    super.key,
+    required this.isDarkMode,
+    required this.onToggleTheme,
+  });
+
+  @override
+  State<LicenseGate> createState() => _LicenseGateState();
+}
+
+class _LicenseGateState extends State<LicenseGate> {
+  bool _checking = true;
+  bool _isActivated = false;
+  String _licenseKey = '';
+  String _shopName = '';
+  String _errorMsg = '';
+
+  final _shopCtrl = TextEditingController();
+  final _keyCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSavedLicense();
+  }
+
+  Future<void> _checkSavedLicense() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedKey = prefs.getString('activated_license_key') ?? '';
+    final savedShop = prefs.getString('shopName') ?? '';
+
+    if (savedKey.isEmpty) {
+      setState(() {
+        _checking = false;
+        _isActivated = false;
+      });
+      return;
+    }
+
+    // Verify with Firebase if still active
+    try {
+      final uri = Uri.parse(
+          '$kFirebaseBaseUrl/licenses/${Uri.encodeComponent(savedKey)}.json');
+      final res = await http.get(uri).timeout(const Duration(seconds: 7));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data != null && data is Map && data['active'] == true) {
+          setState(() {
+            _licenseKey = savedKey;
+            _shopName = savedShop;
+            _isActivated = true;
+            _checking = false;
+          });
+          return;
+        } else {
+          // License revoked on Firebase
+          setState(() {
+            _errorMsg = 'License key has been deactivated or expired.';
+            _checking = false;
+            _isActivated = false;
+          });
+          return;
+        }
+      }
+    } catch (_) {
+      // Allow offline access if previously activated
+      setState(() {
+        _licenseKey = savedKey;
+        _shopName = savedShop;
+        _isActivated = true;
+        _checking = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _checking = false;
+      _isActivated = false;
+    });
+  }
+
+  Future<void> _activateLicense() async {
+    final shop = _shopCtrl.text.trim();
+    final key = _keyCtrl.text.trim().toUpperCase();
+
+    if (shop.isEmpty || key.isEmpty) {
+      setState(() => _errorMsg = 'Please enter both Shop Name and License Key.');
+      return;
+    }
+
+    setState(() {
+      _checking = true;
+      _errorMsg = '';
+    });
+
+    try {
+      final uri = Uri.parse(
+          '$kFirebaseBaseUrl/licenses/${Uri.encodeComponent(key)}.json');
+      final res = await http.get(uri).timeout(const Duration(seconds: 8));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data != null && data is Map && data['active'] == true) {
+          // Register shop name under license in Firebase
+          await http.patch(
+            uri,
+            body: jsonEncode({
+              'assigned_shop': shop,
+              'activated_at': DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now()),
+            }),
+          );
+
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('activated_license_key', key);
+          await prefs.setString('shopName', shop);
+
+          setState(() {
+            _licenseKey = key;
+            _shopName = shop;
+            _isActivated = true;
+            _checking = false;
+          });
+          return;
+        } else {
+          setState(() {
+            _errorMsg = 'Invalid or inactive License Key. Contact Aruna Ruwandeepa.';
+            _checking = false;
+          });
+          return;
+        }
+      } else {
+        setState(() {
+          _errorMsg = 'Server error (${res.statusCode}). Check Firebase rules.';
+          _checking = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _errorMsg = 'No internet connection. Internet is required for first-time activation.';
+        _checking = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_isActivated) {
+      return MainShell(
+        isDarkMode: widget.isDarkMode,
+        onToggleTheme: widget.onToggleTheme,
+        licenseKey: _licenseKey,
+        initialShopName: _shopName,
+      );
+    }
+
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF111827)],
+          ),
+        ),
+        child: Center(
+          child: SizedBox(
+            width: 460,
+            child: GlassCard(
+              borderColor: const Color(0xFFD4AF37).withOpacity(0.6),
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD4AF37).withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Icon(Icons.vpn_key_outlined,
+                        color: Color(0xFFD4AF37), size: 36),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'TECPRO PAWNING SYSTEM',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Software License Activation',
+                    style: TextStyle(fontSize: 13, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 24),
+                  TextField(
+                    controller: _shopCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Pawning Center / Shop Name',
+                      prefixIcon: Icon(Icons.store),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _keyCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'License Key (e.g. TP-2026-8899)',
+                      prefixIcon: Icon(Icons.key),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (_errorMsg.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      _errorMsg,
+                      style: const TextStyle(
+                          color: Colors.redAccent, fontSize: 13),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFD4AF37),
+                        foregroundColor: Colors.black,
+                      ),
+                      onPressed: _activateLicense,
+                      icon: const Icon(Icons.verified),
+                      label: const Text(
+                        'Activate Software',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Developed by Aruna Ruwandeepa\narunaruwandeepamarambage@gmail.com',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -100,11 +369,11 @@ class PawnTicket {
   final double netWeight;
   final double loanAmount;
   final double interestRate;
-  final String interestType; // 'DAILY' or 'MONTHLY'
+  final String interestType;
   final int durationMonths;
   final String pawnDate;
   final String dueDate;
-  final String status; // 'ACTIVE', 'REDEEMED'
+  final String status;
   final double totalInterestPaid;
   final String? redeemedDate;
 
@@ -212,11 +481,15 @@ class PawnTicket {
 class MainShell extends StatefulWidget {
   final bool isDarkMode;
   final VoidCallback onToggleTheme;
+  final String licenseKey;
+  final String initialShopName;
 
   const MainShell({
     super.key,
     required this.isDarkMode,
     required this.onToggleTheme,
+    required this.licenseKey,
+    required this.initialShopName,
   });
 
   @override
@@ -227,9 +500,8 @@ class _MainShellState extends State<MainShell> {
   int _selectedIndex = 0;
   bool _isLoading = true;
   bool _isOnline = true;
-  bool _licenseActive = true;
 
-  String _shopName = 'TecPro Gold & Pawning Center';
+  late String _shopName;
   String _shopAddress = 'Main Street, Colombo';
   String _shopPhone = '077 000 0000';
   String _adminPin = '1234';
@@ -241,6 +513,9 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    _shopName = widget.initialShopName.isNotEmpty
+        ? widget.initialShopName
+        : 'TecPro Gold & Pawning Center';
     _loadLocalSettings().then((_) => _syncFromFirebase());
   }
 
@@ -275,14 +550,10 @@ class _MainShellState extends State<MainShell> {
         final raw = jsonDecode(res.body);
         final Map<String, CustomerModel> loadedCustomers = {};
         final List<PawnTicket> loadedTickets = [];
-        bool lic = true;
 
         if (raw != null && raw is Map<String, dynamic>) {
           if (raw['settings'] is Map) {
             final s = raw['settings'] as Map<String, dynamic>;
-            if (s['license_active'] != null) {
-              lic = s['license_active'] == true;
-            }
             if (s['shopName'] != null && s['shopName'].toString().isNotEmpty) {
               _shopName = s['shopName'].toString();
             }
@@ -323,7 +594,6 @@ class _MainShellState extends State<MainShell> {
         setState(() {
           _customers = loadedCustomers;
           _tickets = loadedTickets;
-          _licenseActive = lic;
           _isOnline = true;
           _isLoading = false;
         });
@@ -430,7 +700,7 @@ class _MainShellState extends State<MainShell> {
           'shopName': _shopName,
           'shopAddress': _shopAddress,
           'shopPhone': _shopPhone,
-          'license_active': _licenseActive,
+          'licenseKey': widget.licenseKey,
         }),
       );
     } catch (_) {}
@@ -453,38 +723,6 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_licenseActive) {
-      return Scaffold(
-        body: Center(
-          child: GlassCard(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.lock_outline, size: 64, color: Colors.redAccent),
-                const SizedBox(height: 16),
-                const Text(
-                  'SOFTWARE LICENSE SUSPENDED',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Please contact Aruna Ruwandeepa (TecPro Software Solutions) to renew your license.',
-                  style: TextStyle(fontSize: 14),
-                ),
-                const SizedBox(height: 24),
-                FilledButton.icon(
-                  onPressed: _syncFromFirebase,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Re-Check License'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
     final bgGradient = widget.isDarkMode
         ? const LinearGradient(
             begin: Alignment.topLeft,
@@ -736,6 +974,7 @@ class _MainShellState extends State<MainShell> {
                                 shopPhone: _shopPhone,
                                 adminPin: _adminPin,
                                 printerMode: _printerMode,
+                                licenseKey: widget.licenseKey,
                                 onSaveSettings: (name, addr, phone, pin, mode) async {
                                   setState(() {
                                     _shopName = name;
@@ -2015,6 +2254,7 @@ class SettingsScreen extends StatefulWidget {
   final String shopPhone;
   final String adminPin;
   final String printerMode;
+  final String licenseKey;
   final Future<void> Function(String, String, String, String, String)
       onSaveSettings;
 
@@ -2025,6 +2265,7 @@ class SettingsScreen extends StatefulWidget {
     required this.shopPhone,
     required this.adminPin,
     required this.printerMode,
+    required this.licenseKey,
     required this.onSaveSettings,
   });
 
@@ -2056,7 +2297,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Left: Shop Configuration
           Expanded(
             flex: 3,
             child: GlassCard(
@@ -2147,7 +2387,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(width: 24),
 
-          // Right: About Developer Card
           Expanded(
             flex: 2,
             child: GlassCard(
@@ -2184,15 +2423,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                   const Divider(height: 28),
+                  _aboutRow(Icons.vpn_key, 'Active License Key',
+                      widget.licenseKey),
+                  const SizedBox(height: 12),
                   _aboutRow(Icons.code, 'Developed By', 'Aruna Ruwandeepa'),
                   const SizedBox(height: 12),
                   _aboutRow(Icons.business, 'Brand', 'TecPro Software Solutions'),
                   const SizedBox(height: 12),
                   _aboutRow(Icons.email_outlined, 'Support Email',
                       'arunaruwandeepamarambage@gmail.com'),
-                  const SizedBox(height: 12),
-                  _aboutRow(Icons.cloud_done_outlined, 'Database Engine',
-                      'Firebase Cloud Realtime Sync'),
                   const Divider(height: 28),
                   const Text(
                     'Licensed commercial desktop application for gold pawning & jewelry management. Unauthorized redistribution is prohibited.',
