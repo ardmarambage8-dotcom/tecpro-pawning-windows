@@ -1,16 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // ============================================================================
-// FIREBASE CONFIGURATION (Your TecPro Pawning Realtime Database)
+// FIREBASE CONFIGURATION (TecPro Pawning Realtime Database)
 // ============================================================================
 const String kFirebaseBaseUrl =
     'https://tecpropawning-default-rtdb.firebaseio.com';
@@ -43,7 +43,7 @@ class _TecProPawningAppState extends State<TecProPawningApp> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: _isDarkMode ? Brightness.dark : Brightness.light,
-        colorSchemeSeed: const Color(0xFFD4AF37), // Gold accent
+        colorSchemeSeed: const Color(0xFFD4AF37),
         useMaterial3: true,
         fontFamily: 'Segoe UI',
       ),
@@ -99,11 +99,11 @@ class PawnTicket {
   final double grossWeight;
   final double netWeight;
   final double loanAmount;
-  final double interestRate; // Monthly %
+  final double interestRate;
   final String interestType; // 'DAILY' or 'MONTHLY'
   final int durationMonths;
-  final String pawnDate; // yyyy-MM-dd
-  final String dueDate; // yyyy-MM-dd
+  final String pawnDate;
+  final String dueDate;
   final String status; // 'ACTIVE', 'REDEEMED'
   final double totalInterestPaid;
   final String? redeemedDate;
@@ -175,7 +175,6 @@ class PawnTicket {
     );
   }
 
-  // Calculate accrued interest from pawnDate up to today
   double calculateAccruedInterest() {
     if (status == 'REDEEMED') return 0.0;
     final start = DateTime.tryParse(pawnDate) ?? DateTime.now();
@@ -188,7 +187,6 @@ class PawnTicket {
       grossInterest =
           loanAmount * (interestRate / 100.0) * (effectiveDays / 30.0);
     } else {
-      // MONTHLY basis: rounds up partial months (minimum 1 month)
       int months = (effectiveDays / 30.0).ceil();
       if (months < 1) months = 1;
       grossInterest = loanAmount * (interestRate / 100.0) * months;
@@ -231,14 +229,12 @@ class _MainShellState extends State<MainShell> {
   bool _isOnline = true;
   bool _licenseActive = true;
 
-  // Shop Settings
   String _shopName = 'TecPro Gold & Pawning Center';
   String _shopAddress = 'Main Street, Colombo';
   String _shopPhone = '077 000 0000';
   String _adminPin = '1234';
-  String _printerMode = '80MM'; // '80MM' or 'A4'
+  String _printerMode = '80MM';
 
-  // Live Data
   Map<String, CustomerModel> _customers = {};
   List<PawnTicket> _tickets = [];
 
@@ -282,7 +278,6 @@ class _MainShellState extends State<MainShell> {
         bool lic = true;
 
         if (raw != null && raw is Map<String, dynamic>) {
-          // Check License & Remote Settings
           if (raw['settings'] is Map) {
             final s = raw['settings'] as Map<String, dynamic>;
             if (s['license_active'] != null) {
@@ -301,7 +296,6 @@ class _MainShellState extends State<MainShell> {
             }
           }
 
-          // Load Customers
           if (raw['customers'] is Map) {
             final cMap = raw['customers'] as Map<String, dynamic>;
             cMap.forEach((key, val) {
@@ -311,7 +305,6 @@ class _MainShellState extends State<MainShell> {
             });
           }
 
-          // Load Tickets
           if (raw['tickets'] is Map) {
             final tMap = raw['tickets'] as Map<String, dynamic>;
             tMap.forEach((key, val) {
@@ -324,7 +317,6 @@ class _MainShellState extends State<MainShell> {
 
         loadedTickets.sort((a, b) => b.ticketId.compareTo(a.ticketId));
 
-        // Cache locally for offline resilience
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('cached_data', res.body);
 
@@ -477,7 +469,7 @@ class _MainShellState extends State<MainShell> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Please contact TecPro Software Solutions to renew your license.',
+                  'Please contact Aruna Ruwandeepa (TecPro Software Solutions) to renew your license.',
                   style: TextStyle(fontSize: 14),
                 ),
                 const SizedBox(height: 24),
@@ -510,7 +502,6 @@ class _MainShellState extends State<MainShell> {
         decoration: BoxDecoration(gradient: bgGradient),
         child: Row(
           children: [
-            // Sidebar Navigation
             NavigationRail(
               extended: MediaQuery.of(context).size.width > 1100,
               backgroundColor: widget.isDarkMode
@@ -570,7 +561,7 @@ class _MainShellState extends State<MainShell> {
                 NavigationRailDestination(
                   icon: Icon(Icons.settings_outlined),
                   selectedIcon: Icon(Icons.settings),
-                  label: Text('Settings'),
+                  label: Text('Settings & About'),
                 ),
               ],
               trailing: Expanded(
@@ -603,11 +594,9 @@ class _MainShellState extends State<MainShell> {
               ),
             ),
 
-            // Main Content Area
             Expanded(
               child: Column(
                 children: [
-                  // Top Header Bar
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 24, vertical: 14),
@@ -658,7 +647,6 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
 
-                  // Body View
                   Expanded(
                     child: _isLoading
                         ? const Center(child: CircularProgressIndicator())
@@ -865,7 +853,6 @@ class DashboardScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Summary KPIs
           LayoutBuilder(
             builder: (context, constraints) {
               final crossAxisCount = constraints.maxWidth > 950 ? 4 : 2;
@@ -912,7 +899,6 @@ class DashboardScreen extends StatelessWidget {
 
           const SizedBox(height: 24),
 
-          // Quick Action Buttons
           Row(
             children: [
               FilledButton.icon(
@@ -942,7 +928,6 @@ class DashboardScreen extends StatelessWidget {
 
           const SizedBox(height: 24),
 
-          // Recent Tickets Table
           GlassCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -956,7 +941,8 @@ class DashboardScreen extends StatelessWidget {
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
                     child: Center(
-                      child: Text('No pawn tickets recorded yet. Click "Create New Pawn Ticket" to start.'),
+                      child: Text(
+                          'No pawn tickets recorded yet. Click "Create New Pawn Ticket" to start.'),
                     ),
                   )
                 else
@@ -977,7 +963,8 @@ class DashboardScreen extends StatelessWidget {
                         final overdue = t.isOverdue();
                         return DataRow(cells: [
                           DataCell(Text(t.ticketId,
-                              style: const TextStyle(fontWeight: FontWeight.bold))),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold))),
                           DataCell(Text(t.customerName)),
                           DataCell(Text(t.nic)),
                           DataCell(Text(
@@ -1203,7 +1190,6 @@ class _NewPawnScreenState extends State<NewPawnScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Left Column: Customer & Gold Item
                 Expanded(
                   flex: 3,
                   child: Column(
@@ -1353,7 +1339,6 @@ class _NewPawnScreenState extends State<NewPawnScreen> {
 
                 const SizedBox(width: 20),
 
-                // Right Column: Loan & Custom Interest Setup
                 Expanded(
                   flex: 2,
                   child: GlassCard(
@@ -1496,7 +1481,7 @@ class _NewPawnScreenState extends State<NewPawnScreen> {
                             icon: const Icon(Icons.save_alt),
                             label: Text(
                               _isSaving
-                                  ? 'Saving & Printing...'
+                                  ? 'Saving & Opening Receipt...'
                                   : 'Save Pawn Ticket & Print Receipt',
                               style:
                                   const TextStyle(fontWeight: FontWeight.bold),
@@ -1556,7 +1541,6 @@ class _RedeemScreenState extends State<RedeemScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Left: Search & Select Active Ticket
           Expanded(
             flex: 2,
             child: GlassCard(
@@ -1605,7 +1589,6 @@ class _RedeemScreenState extends State<RedeemScreen> {
 
           const SizedBox(width: 24),
 
-          // Right: Settlement Breakdown
           Expanded(
             flex: 3,
             child: _selectedTicket == null
@@ -1761,8 +1744,8 @@ class _RedeemScreenState extends State<RedeemScreen> {
                             totalInterestPaid:
                                 t.totalInterestPaid + accruedInterest,
                           );
-                          await widget.onUpdateTicket(
-                              updated, 'Interest Renewal Receipt', accruedInterest);
+                          await widget.onUpdateTicket(updated,
+                              'Interest Renewal Receipt', accruedInterest);
                           setState(() {
                             _processing = false;
                             _selectedTicket = updated;
@@ -1824,7 +1807,7 @@ class AllTicketsScreen extends StatefulWidget {
 }
 
 class _AllTicketsScreenState extends State<AllTicketsScreen> {
-  String _filter = 'ALL'; // 'ALL', 'ACTIVE', 'OVERDUE', 'REDEEMED'
+  String _filter = 'ALL';
   final _searchCtrl = TextEditingController();
 
   Future<void> _sendWhatsAppReminder(PawnTicket t) async {
@@ -2024,7 +2007,7 @@ class _AllTicketsScreenState extends State<AllTicketsScreen> {
 }
 
 // ============================================================================
-// 5. SETTINGS SCREEN
+// 5. SETTINGS & ABOUT DEVELOPER SCREEN
 // ============================================================================
 class SettingsScreen extends StatefulWidget {
   final String shopName;
@@ -2070,92 +2053,180 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: SizedBox(
-        width: 600,
-        child: GlassCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Shop & Receipt Configuration',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 20),
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Pawning Center Name (Printed on Receipt)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _addrCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Shop Address',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _phoneCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Contact Number',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Left: Shop Configuration
+          Expanded(
+            flex: 3,
+            child: GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _pinCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Admin Delete PIN',
-                        border: OutlineInputBorder(),
-                      ),
+                  const Text('Shop & Receipt Configuration',
+                      style:
+                          TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Pawning Center Name (Printed on Receipt)',
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: _printerMode,
-                      decoration: const InputDecoration(
-                        labelText: 'Receipt Paper Size',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                            value: '80MM', child: Text('80mm Thermal POS')),
-                        DropdownMenuItem(
-                            value: 'A4', child: Text('A4 / A5 Standard')),
-                      ],
-                      onChanged: (v) => setState(() => _printerMode = v!),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _addrCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Shop Address',
+                      border: OutlineInputBorder(),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _phoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact Number',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _pinCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Admin Delete PIN',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: _printerMode,
+                          decoration: const InputDecoration(
+                            labelText: 'Receipt Paper Size',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: '80MM', child: Text('80mm Thermal POS')),
+                            DropdownMenuItem(
+                                value: 'A4', child: Text('A4 / A5 Standard')),
+                          ],
+                          onChanged: (v) => setState(() => _printerMode = v!),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 16),
+                      backgroundColor: const Color(0xFFD4AF37),
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: () => widget.onSaveSettings(
+                      _nameCtrl.text.trim(),
+                      _addrCtrl.text.trim(),
+                      _phoneCtrl.text.trim(),
+                      _pinCtrl.text.trim(),
+                      _printerMode,
+                    ),
+                    icon: const Icon(Icons.save),
+                    label: const Text('Save & Sync Settings',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                  backgroundColor: const Color(0xFFD4AF37),
-                  foregroundColor: Colors.black,
-                ),
-                onPressed: () => widget.onSaveSettings(
-                  _nameCtrl.text.trim(),
-                  _addrCtrl.text.trim(),
-                  _phoneCtrl.text.trim(),
-                  _pinCtrl.text.trim(),
-                  _printerMode,
-                ),
-                icon: const Icon(Icons.save),
-                label: const Text('Save & Sync Settings',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ),
+
+          const SizedBox(width: 24),
+
+          // Right: About Developer Card
+          Expanded(
+            flex: 2,
+            child: GlassCard(
+              borderColor: const Color(0xFFD4AF37).withOpacity(0.5),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD4AF37).withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(Icons.verified_user,
+                            color: Color(0xFFD4AF37), size: 30),
+                      ),
+                      const SizedBox(width: 14),
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'About Software',
+                            style: TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'TecPro Pawning System v1.0.0',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 28),
+                  _aboutRow(Icons.code, 'Developed By', 'Aruna Ruwandeepa'),
+                  const SizedBox(height: 12),
+                  _aboutRow(Icons.business, 'Brand', 'TecPro Software Solutions'),
+                  const SizedBox(height: 12),
+                  _aboutRow(Icons.email_outlined, 'Support Email',
+                      'arunaruwandeepamarambage@gmail.com'),
+                  const SizedBox(height: 12),
+                  _aboutRow(Icons.cloud_done_outlined, 'Database Engine',
+                      'Firebase Cloud Realtime Sync'),
+                  const Divider(height: 28),
+                  const Text(
+                    'Licensed commercial desktop application for gold pawning & jewelry management. Unauthorized redistribution is prohibited.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _aboutRow(IconData icon, String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: const Color(0xFFD4AF37)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label,
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              const SizedBox(height: 2),
+              Text(value,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.bold)),
             ],
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -2240,7 +2311,7 @@ class ReceiptPrinter {
               pw.SizedBox(height: 8),
               pw.Center(
                 child: pw.Text(
-                  'Powered by TecPro Software Solutions',
+                  'Developed by Aruna Ruwandeepa | TecPro Software Solutions',
                   style: const pw.TextStyle(fontSize: 7),
                 ),
               ),
@@ -2250,10 +2321,15 @@ class ReceiptPrinter {
       ),
     );
 
-    await Printing.layoutPdf(
-      onLayout: (PdfPageFormat format) async => doc.save(),
-      name: '${ticket.ticketId}_Receipt',
-    );
+    final bytes = await doc.save();
+    final tempDir = Directory.systemTemp;
+    final file = File('${tempDir.path}\\${ticket.ticketId}_Receipt.pdf');
+    await file.writeAsBytes(bytes);
+
+    final uri = Uri.file(file.path);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    }
   }
 
   static pw.Widget _pdfRow(String label, String value, {bool bold = false}) {
