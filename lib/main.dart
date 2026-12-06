@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -56,7 +57,7 @@ class _TecProPawningAppState extends State<TecProPawningApp> {
 }
 
 // ============================================================================
-// LICENSE ACTIVATION GATE
+// DEVICE FINGERPRINT & LICENSE ACTIVATION GATE (1 PC LOCK)
 // ============================================================================
 class LicenseGate extends StatefulWidget {
   final bool isDarkMode;
@@ -77,6 +78,7 @@ class _LicenseGateState extends State<LicenseGate> {
   bool _isActivated = false;
   String _licenseKey = '';
   String _shopName = '';
+  String _deviceId = '';
   String _errorMsg = '';
 
   final _shopCtrl = TextEditingController();
@@ -85,11 +87,24 @@ class _LicenseGateState extends State<LicenseGate> {
   @override
   void initState() {
     super.initState();
-    _checkSavedLicense();
+    _initDeviceAndLicense();
   }
 
-  Future<void> _checkSavedLicense() async {
+  Future<String> _getOrCreateDeviceId(SharedPreferences prefs) async {
+    String? id = prefs.getString('tecpro_device_id');
+    if (id == null || id.isEmpty) {
+      final host = Platform.localHostname.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+      final rand = Random.secure().nextInt(899999) + 100000;
+      id = '${host.isEmpty ? "PC" : host}-$rand';
+      await prefs.setString('tecpro_device_id', id);
+    }
+    return id;
+  }
+
+  Future<void> _initDeviceAndLicense() async {
     final prefs = await SharedPreferences.getInstance();
+    _deviceId = await _getOrCreateDeviceId(prefs);
+
     final savedKey = prefs.getString('activated_license_key') ?? '';
     final savedShop = prefs.getString('shopName') ?? '';
 
@@ -101,7 +116,6 @@ class _LicenseGateState extends State<LicenseGate> {
       return;
     }
 
-    // Verify with Firebase if still active
     try {
       final uri = Uri.parse(
           '$kFirebaseBaseUrl/licenses/${Uri.encodeComponent(savedKey)}.json');
@@ -109,6 +123,17 @@ class _LicenseGateState extends State<LicenseGate> {
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data != null && data is Map && data['active'] == true) {
+          final lockedDevice = data['device_id']?.toString() ?? '';
+          if (lockedDevice.isNotEmpty && lockedDevice != _deviceId) {
+            setState(() {
+              _errorMsg =
+                  'Security Alert: License is locked to another PC ($lockedDevice).';
+              _checking = false;
+              _isActivated = false;
+            });
+            return;
+          }
+
           setState(() {
             _licenseKey = savedKey;
             _shopName = savedShop;
@@ -117,9 +142,9 @@ class _LicenseGateState extends State<LicenseGate> {
           });
           return;
         } else {
-          // License revoked on Firebase
           setState(() {
-            _errorMsg = 'License key has been deactivated or expired.';
+            _errorMsg =
+                'License suspended or expired. Contact Aruna Ruwandeepa.';
             _checking = false;
             _isActivated = false;
           });
@@ -127,7 +152,7 @@ class _LicenseGateState extends State<LicenseGate> {
         }
       }
     } catch (_) {
-      // Allow offline access if previously activated
+      // Offline grace mode if already activated on this PC
       setState(() {
         _licenseKey = savedKey;
         _shopName = savedShop;
@@ -165,12 +190,26 @@ class _LicenseGateState extends State<LicenseGate> {
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data != null && data is Map && data['active'] == true) {
-          // Register shop name under license in Firebase
+          final lockedDevice = data['device_id']?.toString() ?? '';
+
+          // Enforce 1-PC Device Lock
+          if (lockedDevice.isNotEmpty && lockedDevice != _deviceId) {
+            setState(() {
+              _errorMsg =
+                  'This License Key is already activated on another computer ($lockedDevice).';
+              _checking = false;
+            });
+            return;
+          }
+
+          // Bind License Key to this PC
           await http.patch(
             uri,
             body: jsonEncode({
+              'device_id': _deviceId,
               'assigned_shop': shop,
-              'activated_at': DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now()),
+              'activated_at':
+                  DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now()),
             }),
           );
 
@@ -187,20 +226,22 @@ class _LicenseGateState extends State<LicenseGate> {
           return;
         } else {
           setState(() {
-            _errorMsg = 'Invalid or inactive License Key. Contact Aruna Ruwandeepa.';
+            _errorMsg =
+                'Invalid or inactive License Key. Contact Aruna Ruwandeepa.';
             _checking = false;
           });
           return;
         }
       } else {
         setState(() {
-          _errorMsg = 'Server error (${res.statusCode}). Check Firebase rules.';
+          _errorMsg = 'Security verification failed (${res.statusCode}).';
           _checking = false;
         });
       }
-    } catch (e) {
+    } catch (_) {
       setState(() {
-        _errorMsg = 'No internet connection. Internet is required for first-time activation.';
+        _errorMsg =
+            'Internet connection required for secure license activation.';
         _checking = false;
       });
     }
@@ -219,7 +260,14 @@ class _LicenseGateState extends State<LicenseGate> {
         isDarkMode: widget.isDarkMode,
         onToggleTheme: widget.onToggleTheme,
         licenseKey: _licenseKey,
+        deviceId: _deviceId,
         initialShopName: _shopName,
+        onLicenseRevoked: () {
+          setState(() {
+            _isActivated = false;
+            _errorMsg = 'License deactivated by administrator.';
+          });
+        },
       );
     }
 
@@ -234,7 +282,7 @@ class _LicenseGateState extends State<LicenseGate> {
         ),
         child: Center(
           child: SizedBox(
-            width: 460,
+            width: 470,
             child: GlassCard(
               borderColor: const Color(0xFFD4AF37).withOpacity(0.6),
               padding: const EdgeInsets.all(32),
@@ -247,8 +295,8 @@ class _LicenseGateState extends State<LicenseGate> {
                       color: const Color(0xFFD4AF37).withOpacity(0.2),
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Icon(Icons.vpn_key_outlined,
-                        color: Color(0xFFD4AF37), size: 36),
+                    child: const Icon(Icons.verified_user_outlined,
+                        color: Color(0xFFD4AF37), size: 38),
                   ),
                   const SizedBox(height: 16),
                   const Text(
@@ -259,11 +307,11 @@ class _LicenseGateState extends State<LicenseGate> {
                         letterSpacing: 1.1),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Software License Activation',
-                    style: TextStyle(fontSize: 13, color: Colors.grey),
+                  Text(
+                    'Device ID: $_deviceId',
+                    style: const TextStyle(fontSize: 12, color: Colors.amber),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
                   TextField(
                     controller: _shopCtrl,
                     decoration: const InputDecoration(
@@ -278,7 +326,7 @@ class _LicenseGateState extends State<LicenseGate> {
                     textCapitalization: TextCapitalization.characters,
                     decoration: const InputDecoration(
                       labelText: 'License Key (e.g. TP-2026-8899)',
-                      prefixIcon: Icon(Icons.key),
+                      prefixIcon: Icon(Icons.vpn_key),
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -301,9 +349,9 @@ class _LicenseGateState extends State<LicenseGate> {
                         foregroundColor: Colors.black,
                       ),
                       onPressed: _activateLicense,
-                      icon: const Icon(Icons.verified),
+                      icon: const Icon(Icons.lock_open),
                       label: const Text(
-                        'Activate Software',
+                        'Verify & Bind License to This PC',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -476,20 +524,24 @@ class PawnTicket {
 }
 
 // ============================================================================
-// MAIN SHELL & NAVIGATION
+// MAIN SHELL & SHOP-ISOLATED CLOUD SYNC
 // ============================================================================
 class MainShell extends StatefulWidget {
   final bool isDarkMode;
   final VoidCallback onToggleTheme;
   final String licenseKey;
+  final String deviceId;
   final String initialShopName;
+  final VoidCallback onLicenseRevoked;
 
   const MainShell({
     super.key,
     required this.isDarkMode,
     required this.onToggleTheme,
     required this.licenseKey,
+    required this.deviceId,
     required this.initialShopName,
+    required this.onLicenseRevoked,
   });
 
   @override
@@ -509,6 +561,10 @@ class _MainShellState extends State<MainShell> {
 
   Map<String, CustomerModel> _customers = {};
   List<PawnTicket> _tickets = [];
+
+  // Isolated shop node path protected by Firebase Rules
+  String get _shopNodeUrl =>
+      '$kFirebaseBaseUrl/shops/${Uri.encodeComponent(widget.licenseKey)}';
 
   @override
   void initState() {
@@ -543,8 +599,13 @@ class _MainShellState extends State<MainShell> {
     setState(() => _isLoading = true);
     try {
       final res = await http
-          .get(Uri.parse('$kFirebaseBaseUrl/pawning_data.json'))
+          .get(Uri.parse('$_shopNodeUrl.json'))
           .timeout(const Duration(seconds: 8));
+
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        widget.onLicenseRevoked();
+        return;
+      }
 
       if (res.statusCode == 200) {
         final raw = jsonDecode(res.body);
@@ -589,7 +650,7 @@ class _MainShellState extends State<MainShell> {
         loadedTickets.sort((a, b) => b.ticketId.compareTo(a.ticketId));
 
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('cached_data', res.body);
+        await prefs.setString('cached_data_${widget.licenseKey}', res.body);
 
         setState(() {
           _customers = loadedCustomers;
@@ -607,7 +668,7 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _loadFromCache() async {
     final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getString('cached_data');
+    final cached = prefs.getString('cached_data_${widget.licenseKey}');
     final Map<String, CustomerModel> loadedCustomers = {};
     final List<PawnTicket> loadedTickets = [];
 
@@ -643,9 +704,9 @@ class _MainShellState extends State<MainShell> {
   Future<bool> _saveNewPawn(CustomerModel customer, PawnTicket ticket) async {
     try {
       final custUri = Uri.parse(
-          '$kFirebaseBaseUrl/pawning_data/customers/${Uri.encodeComponent(customer.nic)}.json');
+          '$_shopNodeUrl/customers/${Uri.encodeComponent(customer.nic)}.json');
       final tickUri = Uri.parse(
-          '$kFirebaseBaseUrl/pawning_data/tickets/${Uri.encodeComponent(ticket.ticketId)}.json');
+          '$_shopNodeUrl/tickets/${Uri.encodeComponent(ticket.ticketId)}.json');
 
       final r1 = await http.put(custUri, body: jsonEncode(customer.toJson()));
       final r2 = await http.put(tickUri, body: jsonEncode(ticket.toJson()));
@@ -663,7 +724,7 @@ class _MainShellState extends State<MainShell> {
   Future<bool> _updateTicket(PawnTicket ticket) async {
     try {
       final tickUri = Uri.parse(
-          '$kFirebaseBaseUrl/pawning_data/tickets/${Uri.encodeComponent(ticket.ticketId)}.json');
+          '$_shopNodeUrl/tickets/${Uri.encodeComponent(ticket.ticketId)}.json');
       final res = await http.put(tickUri, body: jsonEncode(ticket.toJson()));
       if (res.statusCode == 200) {
         await _syncFromFirebase();
@@ -678,7 +739,7 @@ class _MainShellState extends State<MainShell> {
   Future<bool> _deleteTicket(String ticketId) async {
     try {
       final tickUri = Uri.parse(
-          '$kFirebaseBaseUrl/pawning_data/tickets/${Uri.encodeComponent(ticketId)}.json');
+          '$_shopNodeUrl/tickets/${Uri.encodeComponent(ticketId)}.json');
       final res = await http.delete(tickUri);
       if (res.statusCode == 200) {
         await _syncFromFirebase();
@@ -693,7 +754,7 @@ class _MainShellState extends State<MainShell> {
   Future<void> _updateRemoteSettings() async {
     await _saveLocalSettings();
     try {
-      final uri = Uri.parse('$kFirebaseBaseUrl/pawning_data/settings.json');
+      final uri = Uri.parse('$_shopNodeUrl/settings.json');
       await http.patch(
         uri,
         body: jsonEncode({
@@ -701,6 +762,7 @@ class _MainShellState extends State<MainShell> {
           'shopAddress': _shopAddress,
           'shopPhone': _shopPhone,
           'licenseKey': widget.licenseKey,
+          'deviceId': widget.deviceId,
         }),
       );
     } catch (_) {}
@@ -868,11 +930,13 @@ class _MainShellState extends State<MainShell> {
                           children: [
                             Chip(
                               avatar: Icon(
-                                Icons.circle,
-                                size: 12,
+                                Icons.verified_user,
+                                size: 14,
                                 color: _isOnline ? Colors.green : Colors.orange,
                               ),
-                              label: Text(_isOnline ? 'Cloud Synced' : 'Offline Mode'),
+                              label: Text(_isOnline
+                                  ? 'Secured & Synced'
+                                  : 'Offline Mode'),
                             ),
                             const SizedBox(width: 12),
                             Text(
@@ -975,6 +1039,7 @@ class _MainShellState extends State<MainShell> {
                                 adminPin: _adminPin,
                                 printerMode: _printerMode,
                                 licenseKey: widget.licenseKey,
+                                deviceId: widget.deviceId,
                                 onSaveSettings: (name, addr, phone, pin, mode) async {
                                   setState(() {
                                     _shopName = name;
@@ -2255,6 +2320,7 @@ class SettingsScreen extends StatefulWidget {
   final String adminPin;
   final String printerMode;
   final String licenseKey;
+  final String deviceId;
   final Future<void> Function(String, String, String, String, String)
       onSaveSettings;
 
@@ -2266,6 +2332,7 @@ class SettingsScreen extends StatefulWidget {
     required this.adminPin,
     required this.printerMode,
     required this.licenseKey,
+    required this.deviceId,
     required this.onSaveSettings,
   });
 
@@ -2426,6 +2493,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _aboutRow(Icons.vpn_key, 'Active License Key',
                       widget.licenseKey),
                   const SizedBox(height: 12),
+                  _aboutRow(Icons.computer, 'Registered PC ID',
+                      widget.deviceId),
+                  const SizedBox(height: 12),
                   _aboutRow(Icons.code, 'Developed By', 'Aruna Ruwandeepa'),
                   const SizedBox(height: 12),
                   _aboutRow(Icons.business, 'Brand', 'TecPro Software Solutions'),
@@ -2434,7 +2504,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'arunaruwandeepamarambage@gmail.com'),
                   const Divider(height: 28),
                   const Text(
-                    'Licensed commercial desktop application for gold pawning & jewelry management. Unauthorized redistribution is prohibited.',
+                    'Licensed commercial desktop application locked to this hardware ID. Unauthorized redistribution is prohibited.',
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ],
